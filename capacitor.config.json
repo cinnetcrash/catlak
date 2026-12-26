@@ -1,0 +1,7 @@
+{
+  "appId": "com.gultekinunal.catlak",
+  "appName": "Çatlak",
+  "webDir": "www",
+  "backgroundColor": "#070a0f",
+  "ios": { "contentInset": "never", "scrollEnabled": false, "backgroundColor": "#070a0f" }
+}

@@ -1,0 +1,22 @@
+{
+  "name": "catlak",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Çatlak: cama basılı tut, kırılmadan bırak.",
+  "scripts": {
+    "test": "node test/smoke.js",
+    "assets": "node tools/make-assets.js",
+    "build": "node tools/build-www.js",
+    "ios": "npm run build && cap sync ios && cap open ios"
+  },
+  "dependencies": {
+    "@capacitor/core": "^9.2.1",
+    "@capacitor/filesystem": "^9.0.0",
+    "@capacitor/haptics": "^9.0.0",
+    "@capacitor/ios": "^9.2.1",
+    "@capacitor/share": "^9.0.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.7.2"
+  }
+}
