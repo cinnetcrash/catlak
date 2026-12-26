@@ -53,6 +53,13 @@
   #bookList .rk { width: 1.6em; color: #ffd166; text-align: right; } #bookList .nm { flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #bookList .sub { font-size: 11px; font-weight: 600; color: #8ea3b6; } #bookList .sc { font-variant-numeric: tabular-nums; }
   #over button { font-size: 14px; padding: 16px 0; }
+  #help { position: fixed; top: calc(14px + var(--sat)); right: 14px; width: 40px; height: 40px; flex: none; padding: 0; border-radius: 50%;
+          font-size: 20px; display: none; }
+  #help.on { display: block; }
+  #howCv { position: static; flex: none; display: block; width: min(74vw, 42vh, 300px); height: min(74vw, 42vh, 300px); touch-action: auto; }
+  #howCap { min-height: 3em; font-size: 17px; font-weight: 700; color: #fff; max-width: 320px; display: flex; align-items: center; justify-content: center; }
+  #howDots { display: flex; gap: 8px; } #howDots i { width: 8px; height: 8px; border-radius: 50%; background: rgba(255,255,255,.25); }
+  #howDots i.on { background: #7fe0ff; }
   #card img { max-width: 100%; max-height: 72%; border-radius: 12px; box-shadow: 0 0 0 1px #2a3846;
               -webkit-touch-callout: default; user-select: auto; -webkit-user-select: auto; }
   #card p { margin: 0; font-size: 14px; color: #7f95a8; text-align: center; }
@@ -66,6 +73,15 @@
   <button id="again">TEKRAR</button>
   <button id="records" class="alt">REKORLAR</button>
   <button id="share" class="alt">PAYLAŞ</button>
+</div>
+<button id="help" class="alt" aria-label="Nasıl oynanır">?</button>
+<div id="how" class="sheet">
+  <h2>NASIL OYNANIR</h2>
+  <canvas id="howCv"></canvas>
+  <div id="howCap"></div>
+  <div id="howDots"><i></i><i></i><i></i><i></i></div>
+  <p>Ne kadar beklersen o kadar puan. Cam her seferinde başka yerde kırılır.</p>
+  <button id="howOk">ANLADIM</button>
 </div>
 <div id="book" class="sheet">
   <h2>REKOR DEFTERİ</h2>
@@ -179,12 +195,14 @@ function makeRival(ring, breakAt) {
 function newPane(n, risky) {
   const type = pickType(n), rk = !!risky;
   const ring = Math.min(0.75, 0.45 + 0.02 * (n - 1));
-  const speed = BASE_SPEED * TYPES[type].speed * Math.min(1.5, 1 + 0.03 * (n - 1)) * (rk ? 1.25 : 1);
-  const tMin = Math.max(0.28, 0.6 - 0.02 * n) * (rk ? 0.6 : 1);                  // halkadan sonra en az bu kadar süre var
+  // 15.000 puandan sonra zorluk puanla birlikte artar: çatlak hızlanır, kırılma payı daralır
+  const storm = typeof total === 'number' && total >= STORM_AT, hard = storm ? clamp((total - STORM_AT) / 60000, 0, 1) : 0;
+  const speed = BASE_SPEED * TYPES[type].speed * Math.min(1.5, 1 + 0.03 * (n - 1)) * (rk ? 1.25 : 1) * (storm ? 1.1 + 0.5 * hard : 1);
+  const tMin = Math.max(0.16, Math.max(0.28, 0.6 - 0.02 * n) * (rk ? 0.6 : 1) * (storm ? 0.9 - 0.35 * hard : 1));                  // halkadan sonra en az bu kadar süre var
   const m = Math.min(0.6 * (1 - ring), tMin * speed);
   const breakAt = rnd(ring + m, 1);
   const g = makeRays(), pal = PALETTES[(n - 1) % PALETTES.length];
-  return { n, type, ring, speed, breakAt, rays: g.rays, webs: g.webs, pal, hue: pal[0], risky: rk,
+  return { n, type, ring, speed, hard, breakAt, rays: g.rays, webs: g.webs, pal, hue: pal[0], risky: rk,
            rival: n >= 2 ? makeRival(ring, breakAt) : null,
            burst: 1, burstT: 0, patience: type === 'sabirli' ? rnd(2, 4.5) : 0, held: 0,
            fakeT: rnd(0.6, 1.6), fakeOn: 0, crossed: false };
@@ -193,8 +211,11 @@ function newPane(n, risky) {
 const panePoints = (p, l) => l < p.ring ? 0 : Math.round(p.n * (20 + 800 * Math.pow(l - p.ring, 1.3))) * (p.risky ? 3 : 1);
 const danger = () => state === 'holding' ? clamp((L - pane.ring) / (1 - pane.ring), 0, 1) : 0;
 
+let chaos = 0, stormOn = false, bannerT = 0, bolt = null;   // 15.000 puandan sonra fırtına
+const STORM_AT = 15000;
 let cflash = 0, punch = 0, slowT = 0;   // çatlak parlaması, kırılma yakınlaşması, ağır çekim
 function startRun() {
+  stormOn = false; bannerT = 0; bolt = null;
   total = 0; dispTotal = 0; L = 0; mult = 1; bestMult = 1; toast = null; reveal = 0; overNote = ''; pane = newPane(1); state = 'ready'; reason = ''; stateT = 0; record = false;
   shards = []; parts = []; waves = []; floatPts = null; holding = false; overEl.classList.remove('on');
 }
@@ -286,6 +307,16 @@ function update(dt) {
   shake = Math.max(0, shake - dt * 3); flash = Math.max(0, flash - dt * 2.5); pop = Math.max(0, pop - dt * 3.5);
   squash += ((state === 'holding' ? 1 : 0) - squash) * Math.min(1, dt * 18);
   cflash = Math.max(0, cflash - dt * 6); punch = Math.max(0, punch - dt * 2.2);
+  const ct = total >= STORM_AT ? Math.min(1, 0.4 + (total - STORM_AT) / 50000) : 0;
+  chaos += (ct - chaos) * Math.min(1, dt * 1.5); if (chaos < 0.002) chaos = 0;
+  if (total >= STORM_AT && !stormOn && state !== 'over') { stormOn = true; bannerT = 3; flash = Math.max(flash, 0.35); buzz([30, 40, 30]); }
+  bannerT = Math.max(0, bannerT - dt);
+  if (bolt) { bolt.life -= dt * 3.5; if (bolt.life <= 0) bolt = null; }
+  else if (chaos > 0.05 && Math.random() < dt * 0.45 * chaos) {      // şimşek: seyrek ve yumuşak
+    const pts = []; let x = rnd(0.1, 0.9) * W, y = -10; const side = x < cx ? -1 : 1;
+    while (y < H * rnd(0.5, 0.9)) { pts.push([x, y]); y += rnd(25, 60); x += rnd(-35, 35) + side * 8; if (Math.hypot(x - cx, y - cy) < R * 1.25) x += side * R * 0.5; }
+    bolt = { pts, life: 1 };
+  }
   const pd = slowT > 0 ? dt * (0.15 + 0.85 * Math.pow(1 - slowT / 0.7, 2)) : dt;   // kırılma anında parçalar ağır çekimde
   slowT = Math.max(0, slowT - dt);
   if (state === 'ready' && pane.n > 1 && !pane.landed && stateT >= ENTER_T) {       // yeni cam yerine oturur
@@ -511,7 +542,14 @@ function drawBg(d) {
     g.addColorStop(0, `hsla(${h},100%,58%,0.36)`); g.addColorStop(0.5, `hsla(${h},100%,50%,0.12)`); g.addColorStop(1, `hsla(${h},100%,50%,0)`);
     bgx.fillStyle = g; bgx.fillRect(x - r, y - r, r * 2, r * 2);
   }
+  const ch = chaos;
+  ctx.save();
+  if (ch > 0) {   // fırtınada arka plan sallanır, döner, titrer
+    ctx.translate(cx, cy); ctx.rotate(Math.sin(bgT * 0.7) * 0.06 * ch + Math.sin(bgT * 2.3) * 0.015 * ch); ctx.scale(1 + 0.18 * ch, 1 + 0.18 * ch);
+    ctx.translate(-cx + (Math.random() - 0.5) * 18 * ch, -cy + (Math.random() - 0.5) * 18 * ch);
+  }
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(bgc, 0, 0, W, H);
+  if (ch > 0) { ctx.fillStyle = `rgba(3,2,10,${0.45 * ch})`; ctx.fillRect(-W, -H, W * 3, H * 3); }   // gökyüzü kararır
   ctx.globalCompositeOperation = 'lighter';
   const pat = (k, a) => {
     if (a <= 0.01) return;
@@ -537,6 +575,36 @@ function drawBg(d) {
     }
   };
   pat(patPrev, 1 - patK); pat(patCur, patK);
+  if (ch > 0.01) {
+    const far = (x, y) => clamp((Math.hypot(x - cx, y - cy) - R * 1.1) / (R * 0.35), 0, 1);   // camın üstüne hiçbir şey binmez
+    // yağmur
+    ctx.lineWidth = 1.5; ctx.strokeStyle = `hsla(${bgH[2]},100%,82%,${0.30 * ch})`; ctx.beginPath();
+    for (let i = 0, n = Math.round(46 * ch); i < n; i++) {
+      const x = ((i * 0.137 + bgT * 0.06 * (1 + i % 3)) % 1) * W * 1.3 - W * 0.15, y = ((i * 0.291 + bgT * (0.55 + 0.09 * (i % 5))) % 1) * H * 1.2 - H * 0.1, len = 26 + 9 * (i % 4);
+      ctx.moveTo(x, y); ctx.lineTo(x - len * 0.25, y + len);
+    }
+    ctx.stroke();
+    // sahte halkalar: gözü camdan çalmaya çalışır
+    for (let i = 0, n = Math.ceil(5 * ch); i < n; i++) {
+      const x = W * (0.5 + 0.47 * Math.sin(bgT * 0.21 * (1 + i * 0.3) + i * 2.1)), y = H * (0.5 + 0.47 * Math.cos(bgT * 0.17 * (1 + i * 0.4) + i * 1.3));
+      const a = far(x, y) * ch * (0.45 + 0.25 * Math.sin(bgT * 3 + i)), r = R * (0.16 + 0.05 * (i % 3)) * (1 + 0.08 * Math.sin(bgT * 5 + i));
+      if (a <= 0.01) continue;
+      ctx.setLineDash([r * 0.22, r * 0.2]); ctx.lineDashOffset = bgT * 30; ctx.lineWidth = 2.5;
+      ctx.strokeStyle = `rgba(${i % 2 ? '96,230,150' : '255,190,70'},${a})`; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
+    }
+    // sahte puanlar yükselir
+    ctx.font = `800 ${Math.round(R * 0.11)}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (let i = 0, n = Math.ceil(4 * ch); i < n; i++) {
+      const k = (bgT * 0.09 * (1 + i * 0.2) + i * 0.37) % 1, x = W * ((i * 0.31 + 0.12) % 1), y = H * (1 - k), a = far(x, y) * ch * 0.5 * Math.sin(k * Math.PI);
+      if (a > 0.01) { ctx.fillStyle = `rgba(${i % 2 ? '255,107,107' : '96,230,150'},${a})`; ctx.fillText((i % 2 ? '−' : '+') + (137 * (i + 3) % 900 + 60), x, y); }
+    }
+    if (bolt) {
+      ctx.strokeStyle = `rgba(235,240,255,${0.9 * bolt.life})`; ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.beginPath();
+      bolt.pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke();
+      ctx.fillStyle = `rgba(200,210,255,${0.10 * bolt.life})`; ctx.fillRect(-W, -H, W * 3, H * 3);
+    }
+  }
+  ctx.restore();
   ctx.globalCompositeOperation = 'source-over';
   // kenarları karart: göz camda kalsın, yazılar okunsun
   const v = ctx.createRadialGradient(cx, cy, R * 0.8, cx, cy, M * 0.78);
@@ -703,6 +771,12 @@ function draw() {
       if (live > 0) text('+' + fmt(live), cx, cy - R - 34 * u, (34 + 10 * d) * u, d > 0.6 ? '#ffd166' : '#60e696', 800, 'center', 1 + 0.06 * beat);
       else { const dots = '•'.repeat(1 + Math.floor(tNow * 4) % 3); text(dots, cx, cy - R - 34 * u, 22 * u, '#5d7184', 800); }
     }
+    if (bannerT > 0) {
+      const a = clamp(bannerT / 0.4, 0, 1) * clamp((3 - bannerT) / 0.25, 0, 1);
+      ctx.globalAlpha = a; ctx.shadowColor = 'rgba(160,180,255,0.9)'; ctx.shadowBlur = 16 * u;
+      text('FIRTINA BAŞLADI', cx, cy + R + 104 * u, 22 * u, '#dfe6ff', 800, 'center', 0.8 + 0.2 * easeBack(clamp((3 - bannerT) / 0.35, 0, 1)));
+      ctx.shadowBlur = 0; text('15.000 puanı geçtin: bundan sonra her cam daha zor', cx, cy + R + 128 * u, 12.5 * u, '#c3d3e2', 700); ctx.globalAlpha = 1;
+    }
     if (floatPts) {
       const k = clamp(floatPts.t / 0.6, 0, 1), e = k * k, y0 = cy - R - 34 * u, y1 = top + 26 * u;
       ctx.globalAlpha = 1 - e * 0.6; text('+' + fmt(floatPts.v), cx, y0 + (y1 - y0) * e, 34 * u * (1 - 0.4 * e), '#60e696', 800); ctx.globalAlpha = 1;
@@ -749,8 +823,16 @@ function draw() {
     text(record ? 'YENİ REKOR' : 'EN İYİ ' + fmt(best), cx, top + 78 * u, 15 * u, record ? '#60e696' : '#c3d3e2', 700,
          'center', record ? 1 + 0.06 * Math.sin(tNow * 6) : 1);
     ctx.globalAlpha = k2;
-    text(overLine(lp), cx, cy + R + 42 * u + (1 - easeOut(k2)) * 14, 20 * u, lp.why === 'break' ? '#ff6b6b' : '#ffbe46', 800);
-    overNote.split('  ·  ').filter(Boolean).forEach((ln, i) => text(ln, cx, cy + R + (70 + 20 * i) * u + (1 - easeOut(k2)) * 14, 12.5 * u, '#c3d3e2', 700));
+    // yazılar alttaki düğmelerin üstüne binmesin: sığmıyorsa blok yukarı kayar
+    const notes = overNote.split('  ·  ').filter(Boolean), slide = (1 - easeOut(k2)) * 14;
+    let btnTop = H - 96; try { const r = overEl.querySelector('button').getBoundingClientRect(); if (r.height) btnTop = r.top; } catch (e) {}
+    const y0 = Math.min(cy + R + 42 * u, btnTop - (40 + 20 * notes.length) * u);
+    if (y0 < cy + R + 20 * u) {   // camın üstüne taşıyorsa okunaklı kalsın
+      ctx.fillStyle = 'rgba(4,6,12,0.55)'; const bh = (44 + 20 * notes.length) * u;
+      ctx.beginPath(); ctx.roundRect ? ctx.roundRect(cx - 150 * u, y0 - 22 * u, 300 * u, bh, 14 * u) : ctx.rect(cx - 150 * u, y0 - 22 * u, 300 * u, bh); ctx.fill();
+    }
+    text(overLine(lp), cx, y0 + slide, 20 * u, lp.why === 'break' ? '#ff6b6b' : '#ffbe46', 800);
+    notes.forEach((ln, i) => text(ln, cx, y0 + (28 + 20 * i) * u + slide, 12.5 * u, '#c3d3e2', 700));
     ctx.globalAlpha = 1;
   }
   ctx.restore();
@@ -994,8 +1076,55 @@ $('nameBox').addEventListener('submit', e => {
   player = ($('nick').value || '').trim().replace(/\s+/g, ' ').slice(0, 14).toLocaleUpperCase('tr-TR') || 'OYUNCU';
   try { localStorage.setItem('catlak.name', player); } catch (err) {}
   $('nick').blur(); $('nameBox').classList.remove('on'); audioInit();
+  if (!seenHow) { seenHow = true; showHow(); }
 });
-if (!player) askName();
+// ---------- nasıl oynanır: kendi kendine oynayan kısa gösterim ----------
+const how = { on: false, t: 0, last: 0, a: null, b: null };
+function howDraw(ts) {
+  if (!how.on) return;
+  const dt = how.last ? Math.min(0.05, (ts - how.last) / 1000) : 0; how.last = ts; how.t = (how.t + dt) % 9;
+  const hc = $('howCv'), S = hc.clientWidth || 280, dpr = Math.min(window.devicePixelRatio || 1, 2);
+  if (hc.width !== Math.round(S * dpr)) { hc.width = hc.height = Math.round(S * dpr); }
+  const c = hc.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, S, S);
+  const t = how.t, second = t >= 4.8, tt = second ? t - 4.8 : t, p = second ? how.b : how.a, rad = S * 0.40, m = S / 2;
+  // tt: 0-0.8 parmak yaklaşır, 0.8'den itibaren basılı; ilk camda 3.0'da bırakır, ikincide 3.0'da kırılır
+  const down = tt >= 0.8 && tt < 3.0, l = clamp((Math.min(tt, 3.0) - 0.8) * 0.27, 0, 1), passed = l >= p.ring;
+  const broke = second && tt >= 3.0, kb = broke ? clamp((tt - 3.0) / 0.5, 0, 1) : 0;
+  let cap, col = '#ffffff', step;
+  if (!second) {
+    if (tt < 3.0 && !passed) { cap = 'Parmağını cama basılı tut. Çatlak büyür.'; step = 0; }
+    else if (tt < 3.0) { cap = 'Çatlak halkayı geçince puan birikir.'; col = '#60e696'; step = 1; }
+    else { cap = 'Bırak: puan senin olur.'; col = '#60e696'; step = 2; }
+  } else { step = 3; if (!broke) cap = 'Ama fazla beklersen…'; else { cap = '…cam kırılır ve tur biter.'; col = '#ff6b6b'; } }
+  $('howCap').textContent = cap; $('howCap').style.color = col;
+  $('howDots').querySelectorAll('i').forEach((el, i) => el.classList.toggle('on', i === step));
+  c.save();
+  if (broke) c.translate((Math.random() - 0.5) * 10 * (1 - kb), (Math.random() - 0.5) * 10 * (1 - kb));
+  c.globalAlpha = broke ? 1 - 0.7 * kb : (!second && tt >= 3.0 ? 1 - 0.5 * clamp((tt - 3.0) / 0.6, 0, 1) : 1);
+  drawGlass(c, p, broke ? 1 : l, m, m, rad, { t: how.t, noRival: true });
+  c.restore(); c.globalAlpha = 1;
+  if (broke && kb < 1) { c.fillStyle = `rgba(255,255,255,${0.7 * (1 - kb)})`; c.fillRect(0, 0, S, S); }
+  const lbl = (str, color, y, size) => { c.font = `800 ${size}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = color; c.fillText(str, m, y); };
+  if (broke) lbl('KIRILDI', '#ff6b6b', S * 0.07, S * 0.1);
+  else if (passed && tt < 3.0) lbl('+' + fmt(panePoints(p, l)), '#60e696', S * 0.07, S * 0.085);
+  else if (!second && tt >= 3.0) { const k = clamp((tt - 3.0) / 0.5, 0, 1); lbl('+' + fmt(panePoints(p, l)), '#60e696', S * 0.07, S * 0.085 * (1 + 0.35 * easeBack(k))); }
+  // parmak
+  const k = down ? 1 : tt < 0.8 ? easeOut(tt / 0.8) : broke ? 1 : 1 - easeOut(clamp((tt - 3.0) / 0.4, 0, 1));
+  const fx = m + (1 - k) * S * 0.2, fy = m + S * 0.02 + (1 - k) * S * 0.24, fr = S * (0.075 + 0.02 * (1 - k));
+  if (down) { c.strokeStyle = 'rgba(255,255,255,0.6)'; c.lineWidth = 2; c.beginPath(); c.arc(m, m, fr * (1.5 + 0.2 * Math.sin(how.t * 9)), 0, TAU); c.stroke(); }
+  c.fillStyle = `rgba(255,255,255,${0.55 + 0.3 * k})`; c.strokeStyle = 'rgba(10,14,22,0.55)'; c.lineWidth = 2;
+  c.beginPath(); c.ellipse(fx, fy + fr * 1.5, fr * 0.8, fr * 2.4, 0, 0, TAU); c.fill(); c.stroke();
+  requestAnimationFrame(howDraw);
+}
+function showHow() {
+  const mk = brk => { let q; do { q = newPane(1); } while (q.rays.length < 9); q.ring = 0.42; q.breakAt = brk; return q; };
+  how.a = mk(1); how.b = mk(1); how.t = 0; how.last = 0; how.on = true;
+  $('how').classList.add('on'); requestAnimationFrame(howDraw);
+}
+$('help').addEventListener('click', showHow);
+$('howOk').addEventListener('click', () => { how.on = false; $('how').classList.remove('on'); try { localStorage.setItem('catlak.tut', '1'); } catch (e) {} });
+let seenHow = false; try { seenHow = !!localStorage.getItem('catlak.tut'); } catch (e) {}
+if (!player) askName(); else if (!seenHow) showHow();
 window.addEventListener('resize', resize);
 
 // ---------- döngü ----------
@@ -1003,13 +1132,14 @@ let last = 0;
 function frame(ts) {
   const dt = last ? Math.min(0.05, (ts - last) / 1000) : 0; last = ts;
   update(dt); draw(); requestAnimationFrame(frame);
+  $('help').classList.toggle('on', (state === 'ready' && pane.n === 1) || (state === 'over' && stateT > 0.7));
 }
 
 window.__catlak = {
   get state() { return state; }, get reason() { return reason; }, get L() { return L; },
   get total() { return total; }, get mult() { return mult; }, get pane() { return pane; }, get best() { return best; },
   press, release, startRun, update, newPane, panePoints, makeCard, drawGlass,
-  get player() { return player; }, get records() { return records; },
+  get player() { return player; }, get records() { return records; }, get chaos() { return chaos; }, setTotal(v) { total = v; },
   get audio() { return ac ? { state: ac.state, meter, samples: Object.keys(smp).length, bed: !!bed } : null; },
 };
 

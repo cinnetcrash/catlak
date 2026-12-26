@@ -31,6 +31,15 @@ const assert = require('assert');
   await page.click('#nickOk');
   assert.ok(!(await page.isVisible('#nameBox')));
   assert.equal(await g('player'), 'DENEME <B>');
+  // ilk girişte "nasıl oynanır" gösterimi açılır; kapatınca bir daha kendiliğinden açılmaz, ? ile yeniden açılır
+  assert.ok(await page.isVisible('#how'));
+  await page.waitForTimeout(400);
+  assert.ok((await page.textContent('#howCap')).length > 5);
+  await shot('0-how');
+  await page.click('#howOk');
+  assert.ok(!(await page.isVisible('#how')));
+  assert.equal(await page.evaluate(() => localStorage.getItem('catlak.tut')), '1');
+  await page.click('#help'); assert.ok(await page.isVisible('#how')); await page.click('#howOk');
   await shot('1-ready');
 
   // 1) halkadan sonra bırak: puan cebe girer, 2. cama geçilir
@@ -153,6 +162,18 @@ const assert = require('assert');
   fs.writeFileSync(path.join(process.argv[2] || '.', '4-card.png'), Buffer.from(data.split(',')[1], 'base64'));
 
   assert.deepEqual(errors, [], 'sayfa hatası olmamalı');
+  // 15.000 puandan sonra zorluk artar: aynı cam türü daha hızlı, yine de geçerli
+  const sp = async tot => { await g('setTotal(' + tot + ')'); return page.evaluate(() => { const G = window.__catlak; let a = 0, k = 0; for (let i = 0; i < 400; i++) { const p = G.newPane(3); if (p.breakAt <= p.ring || p.breakAt > 1) return -1; if (p.type === 'duz') { a += p.speed; k++; } } return a / k; }); };
+  const s0 = await sp(0), s1 = await sp(15000), s2 = await sp(80000);
+  assert.ok(s0 > 0 && s1 > s0 * 1.05 && s2 > s1 * 1.3, 'zorluk artmalı: ' + [s0, s1, s2]);
+  // fırtına: 15.000 puanın altında yok, üstünde başlar
+  await g('startRun()'); await g('setTotal(14999)'); for (let i = 0; i < 60; i++) await g('update(1/30)');
+  assert.equal(await g('chaos'), 0);
+  await g('setTotal(15000)'); for (let i = 0; i < 90; i++) await g('update(1/30)');
+  assert.ok((await g('chaos')) > 0.35);
+  await page.waitForTimeout(200); await shot('8-storm');
+  await g('startRun()'); for (let i = 0; i < 200; i++) await g('update(1/30)');
+  assert.equal(await g('chaos'), 0);
   // gerçek davul kayıtlarının hepsi yüklenmiş olmalı
   assert.equal(await page.evaluate(() => window.__catlak.audio && window.__catlak.audio.samples), 21);
   await browser.close(); srv.close();
