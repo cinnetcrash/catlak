@@ -213,11 +213,12 @@ const danger = () => state === 'holding' ? clamp((L - pane.ring) / (1 - pane.rin
 
 let chaos = 0, stormOn = false, bannerT = 0, bolt = null;   // 15.000 puandan sonra fırtına
 const STORM_AT = 15000;
-let cflash = 0, punch = 0, slowT = 0;   // çatlak parlaması, kırılma yakınlaşması, ağır çekim
+let cflash = 0, punch = 0, slowT = 0;
+let orbs = [], stamp = null, lightX = 0, lightY = 0;   // puan ışıkları, çarpan damgası, camdaki ışığın yeri   // çatlak parlaması, kırılma yakınlaşması, ağır çekim
 function startRun() {
   stormOn = false; bannerT = 0; bolt = null;
   total = 0; dispTotal = 0; L = 0; mult = 1; bestMult = 1; toast = null; reveal = 0; overNote = ''; pane = newPane(1); state = 'ready'; reason = ''; stateT = 0; record = false;
-  shards = []; parts = []; waves = []; floatPts = null; holding = false; overEl.classList.remove('on');
+  shards = []; parts = []; waves = []; floatPts = null; orbs = []; stamp = null; holding = false; overEl.classList.remove('on');
 }
 
 function endRun(why) {
@@ -236,6 +237,8 @@ function endRun(why) {
     makeShards(); flash = 1; shake = 1; freeze = 0.07; punch = 1; slowT = 0.7; sndBreak(); buzz([40, 30, 220]);
     waves.push({ x: cx, y: cy, r: R * 0.2, max: R * 2.6, life: 1, sp: 1.6, col: '255,255,255', w: 6 });
     waves.push({ x: cx, y: cy, r: R * 0.1, max: R * 1.7, life: 1, sp: 1.1, col: '255,120,120', w: 3 });
+    waves.push({ x: cx - 5, y: cy, r: R * 0.3, max: R * 3.1, life: 1, sp: 1.35, col: '255,60,90', w: 4 });
+    waves.push({ x: cx + 5, y: cy, r: R * 0.3, max: R * 3.1, life: 1, sp: 1.25, col: '60,220,255', w: 4 });
     for (let i = 0; i < 70; i++) { const a = rnd(0, TAU), v = rnd(0.4, 3.2) * R;
       spark(cx + Math.cos(a) * R * rnd(0, 0.9), cy + Math.sin(a) * R * rnd(0, 0.9), Math.cos(a) * v, Math.sin(a) * v - R * 0.4, rnd(0.5, 1.3), rnd(1, 3), '235,245,255', R * 2.2); }
     for (const d of dust) { const dx = d.x - cx, dy = d.y - cy, m = Math.hypot(dx, dy) || 1; d.vx += dx / m * 380; d.vy += dy / m * 380; }
@@ -274,8 +277,14 @@ function release() {
     else if (rv.bluff) { mult = Math.min(9, mult + 1); msg = 'RAKİP KIRILDI  ×' + mult; col = '255,214,102'; }
     else { msg = mult > 1 ? 'RAKİP KAZANDI  ×1' : 'RAKİP KAZANDI'; mult = 1; col = RIVAL_COL; }
   }
+  if (msg && col !== RIVAL_COL) stamp = { t: 0, txt: '×' + mult };
   bestMult = Math.max(bestMult, mult);
   const pts = panePoints(pane, L) * mult;
+  for (let i = 0, n = Math.min(22, 8 + Math.floor(pts / 150)); i < n; i++) {
+    const e = rayPoint(pane.rays[i % pane.rays.length], L * rnd(0.5, 1)), a = e.a;
+    orbs.push({ x: cx + Math.cos(a) * e.r * R, y: cy + Math.sin(a) * e.r * R, bx: cx + Math.cos(a) * R * rnd(1.2, 1.9), by: cy + Math.sin(a) * R * rnd(0.8, 1.5),
+                t: -i * 0.022, gold: i % 3 === 0 });
+  }
   toast = { a: msg, b: 'KIRILMAYA %' + left + ' KALMIŞTI', col, t: 0 }; reveal = 1;
   total += pts; floatPts = { v: pts, t: 0 };
   state = 'banking'; stateT = 0; sndBank(); buzz(15);
@@ -307,6 +316,11 @@ function update(dt) {
   shake = Math.max(0, shake - dt * 3); flash = Math.max(0, flash - dt * 2.5); pop = Math.max(0, pop - dt * 3.5);
   squash += ((state === 'holding' ? 1 : 0) - squash) * Math.min(1, dt * 18);
   cflash = Math.max(0, cflash - dt * 6); punch = Math.max(0, punch - dt * 2.2);
+  for (const o of orbs) { const was = o.t; o.t += dt / 0.55; if (was < 1 && o.t >= 1) pop = Math.max(pop, 0.55); }
+  orbs = orbs.filter(o => o.t < 1);
+  if (stamp) { const was = stamp.t; stamp.t += dt; if (was < 0.14 && stamp.t >= 0.14) { shake = Math.max(shake, 0.3); buzz(14); } if (stamp.t > 1) stamp = null; }
+  const lxT = state === 'holding' ? clamp((touchX - cx) / R, -1, 1) : 0.35 * Math.sin(tNow * 0.6), lyT = state === 'holding' ? clamp((touchY - cy) / R, -1, 1) : 0.25 * Math.cos(tNow * 0.47);
+  lightX += (lxT - lightX) * Math.min(1, dt * 5); lightY += (lyT - lightY) * Math.min(1, dt * 5);
   const ct = total >= STORM_AT ? Math.min(1, 0.4 + (total - STORM_AT) / 50000) : 0;
   chaos += (ct - chaos) * Math.min(1, dt * 1.5); if (chaos < 0.002) chaos = 0;
   if (total >= STORM_AT && !stormOn && state !== 'over') { stormOn = true; bannerT = 3; flash = Math.max(flash, 0.35); buzz([30, 40, 30]); }
@@ -335,7 +349,8 @@ function update(dt) {
   reveal = Math.max(0, reveal - dt * 1.2);
   dispTotal += (total - dispTotal) * Math.min(1, dt * 9); if (Math.abs(total - dispTotal) < 0.6) dispTotal = total;
 
-  for (const s of shards) { s.x += s.vx * pd; s.y += s.vy * pd; s.vy += 2.2 * pd; s.rot += s.vr * pd; s.flip += s.vf * pd; s.life -= pd * 0.7; }
+  for (const s of shards) { s.x += s.vx * pd; s.y += s.vy * pd; s.vy += 2.2 * pd; s.rot += s.vr * pd; s.flip += s.vf * pd; s.z += s.vz * pd; s.life -= pd * 0.5;
+    if (!s.hit && s.vy > 0 && cy + s.y * R > H - 6) { s.hit = 1; s.vy *= -0.32; s.vx *= 0.6; s.vr *= 0.4; s.vf *= 0.5; } }
   for (const q of parts) { q.x += q.vx * pd; q.y += q.vy * pd; q.vy += q.grav * pd; q.vx *= 1 - pd * 1.5; q.life -= pd; }
   parts = parts.filter(q => q.life > 0);
   for (const w of waves) { w.r += (w.max - w.r) * Math.min(1, dt * w.sp * 3); w.life -= dt * w.sp; }
@@ -467,18 +482,18 @@ function drawCracks(c, p, l, ox, oy, rad, alpha) {
 
 // o: { t, sheen (0..1 geçiş ışığı), ringCol, dim }
 function drawGlass(c, p, l, ox, oy, rad, o) {
-  o = o || {}; const h = p.hue, t = o.t || 0;
+  o = o || {}; const h = p.hue, t = o.t || 0, lx = o.lx || 0, ly = o.ly || 0;
   // dış hale
   let g = c.createRadialGradient(ox, oy, rad * 0.85, ox, oy, rad * 1.35);
   g.addColorStop(0, `hsla(${h},100%,65%,0.30)`); g.addColorStop(1, `hsla(${h},100%,65%,0)`);
   c.fillStyle = g; c.beginPath(); c.arc(ox, oy, rad * 1.35, 0, TAU); c.fill();
   // gövde
-  g = c.createRadialGradient(ox - rad * 0.35, oy - rad * 0.45, rad * 0.05, ox, oy, rad);
+  g = c.createRadialGradient(ox + rad * (-0.35 + 0.3 * lx), oy + rad * (-0.45 + 0.3 * ly), rad * 0.05, ox, oy, rad);
   g.addColorStop(0, `hsla(${h},95%,82%,0.40)`); g.addColorStop(0.55, `hsla(${h},90%,58%,0.18)`); g.addColorStop(1, `hsla(${p.pal[1]},95%,50%,0.32)`);
   c.fillStyle = g; c.beginPath(); c.arc(ox, oy, rad, 0, TAU); c.fill();
   c.save(); c.beginPath(); c.arc(ox, oy, rad, 0, TAU); c.clip();
   // yumuşak yansıma
-  c.save(); c.translate(ox - rad * 0.32, oy - rad * 0.42); c.rotate(-0.6); c.scale(1, 0.42);
+  c.save(); c.translate(ox + rad * (-0.32 + 0.34 * lx), oy + rad * (-0.42 + 0.34 * ly)); c.rotate(-0.6 + 0.4 * lx); c.scale(1, 0.42);
   g = c.createRadialGradient(0, 0, 0, 0, 0, rad * 0.62);
   g.addColorStop(0, 'rgba(255,255,255,0.20)'); g.addColorStop(1, 'rgba(255,255,255,0)');
   c.fillStyle = g; c.beginPath(); c.arc(0, 0, rad * 0.62, 0, TAU); c.fill(); c.restore();
@@ -547,8 +562,9 @@ function drawBg(d) {
   }
   const ch = chaos;
   ctx.save();
-  if (ch > 0) {   // fırtınada arka plan sallanır, döner, titrer
-    ctx.translate(cx, cy); ctx.rotate(Math.sin(bgT * 0.7) * 0.06 * ch + Math.sin(bgT * 2.3) * 0.015 * ch); ctx.scale(1 + 0.18 * ch, 1 + 0.18 * ch);
+  if (ch > 0 || punch > 0) {   // fırtınada arka plan sallanır, döner, titrer; kırılmada öne doğru vurur
+    const zz = 1 + 0.18 * ch + 0.1 * punch * punch;
+    ctx.translate(cx, cy); ctx.rotate(Math.sin(bgT * 0.7) * 0.06 * ch + Math.sin(bgT * 2.3) * 0.015 * ch); ctx.scale(zz, zz);
     ctx.translate(-cx + (Math.random() - 0.5) * 18 * ch, -cy + (Math.random() - 0.5) * 18 * ch);
   }
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(bgc, 0, 0, W, H);
@@ -630,7 +646,7 @@ function makeShards() {
         const mx = (tr[0][0] + tr[1][0] + tr[2][0]) / 3, my = (tr[0][1] + tr[1][1] + tr[2][1]) / 3;
         const m = Math.hypot(mx, my) || 1, sp = rnd(0.5, 1.5) * (0.6 + m);
         shards.push({ x: mx, y: my, vx: mx / m * sp + rnd(-0.2, 0.2), vy: my / m * sp - rnd(0.2, 0.7), rot: 0, vr: rnd(-5, 5),
-                      flip: rnd(0, TAU), vf: rnd(3, 9), life: rnd(0.9, 1.3), shade: rnd(0, 1),
+                      flip: rnd(0, TAU), vf: rnd(3, 9), life: rnd(0.9, 1.3), shade: rnd(0, 1), z: 0, vz: Math.random() < 0.22 ? rnd(0.9, 1.7) : rnd(-0.5, 0.5),
                       poly: tr.map(([x, y]) => [x - mx, y - my]) });
       }
     }
@@ -638,14 +654,20 @@ function makeShards() {
 }
 
 function drawShards(hue) {
+  shards.sort((p, q) => p.z - q.z);
   for (const s of shards) {
     if (s.life <= 0) continue;
-    const f = Math.cos(s.flip), a = clamp(s.life, 0, 1);
-    ctx.save(); ctx.translate(cx + s.x * R, cy + s.y * R); ctx.rotate(s.rot); ctx.scale(1, 0.25 + 0.75 * Math.abs(f));
+    const f = Math.cos(s.flip), pz = 1 / (1 - clamp(s.z * 0.45, -0.6, 0.72)), a = clamp(s.life, 0, 1) * clamp(3.2 - pz, 0.2, 1);
+    ctx.save(); ctx.translate(cx + s.x * R * pz, cy + s.y * R * pz); ctx.rotate(s.rot); ctx.scale(pz, pz * (0.25 + 0.75 * Math.abs(f)));
     ctx.beginPath(); s.poly.forEach(([x, y], i) => i ? ctx.lineTo(x * R, y * R) : ctx.moveTo(x * R, y * R)); ctx.closePath();
     const glint = Math.pow(Math.max(0, f), 12);
-    ctx.fillStyle = `hsla(${hue},80%,${60 + 30 * glint + 10 * s.shade}%,${a * (0.16 + 0.55 * glint)})`; ctx.fill();
-    ctx.lineWidth = 1; ctx.strokeStyle = `rgba(240,248,255,${a * 0.85})`; ctx.stroke(); ctx.restore();
+    ctx.fillStyle = `hsla(${hue + 40 * s.shade - 20},85%,${60 + 32 * glint + 8 * s.shade}%,${a * (0.18 + 0.6 * glint)})`; ctx.fill();
+    ctx.lineWidth = 1 / pz; ctx.strokeStyle = `rgba(240,248,255,${a * 0.85})`; ctx.stroke(); ctx.restore();
+    if (glint > 0.75) {   // güneş vurmuş gibi kısa yıldız parlaması
+      const gx = cx + s.x * R * pz, gy = cy + s.y * R * pz, gl = R * 0.09 * pz * glint;
+      ctx.strokeStyle = `rgba(255,255,255,${a * glint})`; ctx.lineWidth = 1.5; ctx.beginPath();
+      ctx.moveTo(gx - gl, gy); ctx.lineTo(gx + gl, gy); ctx.moveTo(gx, gy - gl); ctx.lineTo(gx, gy + gl); ctx.stroke();
+    }
   }
 }
 
@@ -664,8 +686,11 @@ function draw() {
 
   drawBg(d);
   for (const q of dust) {
-    ctx.fillStyle = `rgba(200,225,255,${(0.10 + 0.14 * q.z) * (0.6 + 0.4 * Math.sin(tNow * 1.5 + q.tw))})`;
-    ctx.beginPath(); ctx.arc(q.x, q.y, 0.8 + q.z * 1.4, 0, TAU); ctx.fill();
+    const da = (0.10 + 0.14 * q.z) * (0.6 + 0.4 * Math.sin(tNow * 1.5 + q.tw));
+    if (state === 'holding') {
+      const dx = cx - q.x, dy = cy - q.y, m = Math.hypot(dx, dy) || 1, len = (8 + 34 * d) * q.z;
+      ctx.strokeStyle = `rgba(200,225,255,${da * 1.6})`; ctx.lineWidth = 0.8 + q.z; ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.lineTo(q.x - dx / m * len, q.y - dy / m * len); ctx.stroke();
+    } else { ctx.fillStyle = `rgba(200,225,255,${da})`; ctx.beginPath(); ctx.arc(q.x, q.y, 0.8 + q.z * 1.4, 0, TAU); ctx.fill(); }
   }
 
   const sk = shake + d * 0.12;
@@ -685,8 +710,17 @@ function draw() {
     }
     if (d > 0) { ox += (Math.random() - 0.5) * d * 5; oy += (Math.random() - 0.5) * d * 5; }
     ctx.globalAlpha = alpha;
-    ctx.save(); ctx.translate(ox, oy); ctx.scale(sc, sc);
-    drawGlass(ctx, p, L, 0, 0, R, { t: tNow, sheen, noRival: state === 'choice' });
+    let wob = 0;
+    if (state === 'ready' && p.n > 1) { const tau = stateT - ENTER_T; if (tau > 0 && tau < 0.7) wob = Math.exp(-7 * tau) * Math.sin(24 * tau) * 0.09; }
+    ctx.save(); ctx.translate(ox, oy); ctx.scale(sc * (1 + wob), sc * (1 - wob));
+    if (state === 'holding' && d > 0.2) {   // tehlikede camın kenarı kırmızı-camgöbeği ayrışır
+      ctx.globalCompositeOperation = 'lighter'; ctx.lineWidth = Math.max(2, R * 0.014);
+      const off = R * 0.03 * d * (0.6 + 0.4 * beat);
+      ctx.strokeStyle = `rgba(255,50,80,${0.55 * d})`; ctx.beginPath(); ctx.arc(off, 0, R, 0, TAU); ctx.stroke();
+      ctx.strokeStyle = `rgba(40,220,255,${0.55 * d})`; ctx.beginPath(); ctx.arc(-off, 0, R, 0, TAU); ctx.stroke();
+      ctx.globalCompositeOperation = 'source-over';
+    }
+    drawGlass(ctx, p, L, 0, 0, R, { t: tNow, sheen, noRival: state === 'choice', lx: lightX, ly: lightY });
     if (state === 'holding' && L > 0) {   // çatlak canlı: içinden ışık akar, uçları kor gibi parlar
       const hot = L >= p.breakAt - WARN, lw = Math.max(1, R * 0.007);
       ctx.save(); ctx.beginPath(); ctx.arc(0, 0, R, 0, TAU); ctx.clip();
@@ -696,6 +730,11 @@ function draw() {
       if (cflash > 0) { ctx.strokeStyle = `rgba(255,255,255,${0.55 * cflash})`; ctx.lineWidth = lw * (3 + 5 * cflash); ctx.stroke(); }
       ctx.setLineDash([R * 0.05, R * 0.42]); ctx.lineDashOffset = -tNow * R * (0.9 + 1.4 * d);
       ctx.strokeStyle = `hsla(${p.pal[2]},100%,85%,0.9)`; ctx.lineWidth = lw * 2.4; ctx.stroke(); ctx.setLineDash([]);
+      if (cflash > 0) {   // sıçramada bir cam yüzeyi ışığı yakalar
+        const i = Math.floor(tNow * 9) % paths.length, a = paths[i], b2 = paths[(i + 1) % paths.length];
+        ctx.beginPath(); poly(ctx, a, R); for (let k = b2.length - 1; k > 0; k--) ctx.lineTo(b2[k][0] * R, b2[k][1] * R); ctx.closePath();
+        ctx.fillStyle = `rgba(255,255,255,${0.16 * cflash})`; ctx.fill();
+      }
       for (const ray of p.rays) {
         const e = rayPoint(ray, L), x = Math.cos(e.a) * e.r * R, y = Math.sin(e.a) * e.r * R;
         const gr = R * (0.045 + 0.02 * Math.sin(tNow * 22 + e.a * 5) + 0.03 * cflash), g2 = ctx.createRadialGradient(x, y, 0, x, y, gr);
@@ -750,9 +789,23 @@ function draw() {
     ctx.strokeStyle = `rgba(${q.col},${a})`; ctx.lineWidth = q.size * (0.5 + 0.7 * a);
     ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.lineTo(q.x - q.vx * k, q.y - q.vy * k - 0.01); ctx.stroke();
   }
+  // puan ışıkları: çatlaktan kopup kavis çizerek skora uçar
+  const tx = cx, ty = top + 26 * u, bz = (o, k) => { const e = k * k * (3 - 2 * k), m = 1 - e; return [m * m * o.x + 2 * m * e * o.bx + e * e * tx, m * m * o.y + 2 * m * e * o.by + e * e * ty]; };
+  for (const o of orbs) {
+    if (o.t <= 0) continue;
+    const [x, y] = bz(o, o.t), [x2, y2] = bz(o, Math.max(0, o.t - 0.055)), col = o.gold ? '255,214,102' : '96,230,150';
+    ctx.strokeStyle = `rgba(${col},0.85)`; ctx.lineWidth = 3 * u; ctx.beginPath(); ctx.moveTo(x2, y2); ctx.lineTo(x, y); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.95)'; ctx.beginPath(); ctx.arc(x, y, 2.6 * u, 0, TAU); ctx.fill();
+  }
   ctx.globalCompositeOperation = 'source-over';
 
   ctx.restore();
+  if (stamp) {   // çarpan damgası: büyükten küçülerek cama vurur
+    const k = clamp(stamp.t / 0.14, 0, 1), a = clamp(stamp.t / 0.06, 0, 1) * clamp((1 - stamp.t) / 0.35, 0, 1);
+    ctx.globalAlpha = a; ctx.shadowColor = 'rgba(255,190,60,0.9)'; ctx.shadowBlur = 26 * u;
+    text(stamp.txt, cx, cy, 96 * u, '#ffd166', 800, 'center', 1 + 2.4 * (1 - k * k) + (stamp.t > 0.14 ? 0.08 * Math.exp(-9 * (stamp.t - 0.14)) * Math.cos(30 * (stamp.t - 0.14)) : 0));
+    ctx.shadowBlur = 0; ctx.globalAlpha = 1;
+  }
 
   // yazılar
   if (state !== 'over') {
@@ -782,7 +835,7 @@ function draw() {
     }
     if (floatPts) {
       const k = clamp(floatPts.t / 0.6, 0, 1), e = k * k, y0 = cy - R - 34 * u, y1 = top + 26 * u;
-      ctx.globalAlpha = 1 - e * 0.6; text('+' + fmt(floatPts.v), cx, y0 + (y1 - y0) * e, 34 * u * (1 - 0.4 * e), '#60e696', 800); ctx.globalAlpha = 1;
+      ctx.globalAlpha = 1 - e; text('+' + fmt(floatPts.v), cx, y0 - 6 * u * e, 34 * u * (1 + 0.25 * Math.sin(Math.min(1, k * 3) * Math.PI)), '#60e696', 800); ctx.globalAlpha = 1;   // yerinde parlayıp söner; puanı ışıklar taşır
     }
     if (toast && state !== 'holding') {
       const a = clamp(toast.t / 0.2, 0, 1) * clamp((2.4 - toast.t) / 0.5, 0, 1), yy = cy + R + 40 * u;
@@ -822,7 +875,7 @@ function draw() {
     const lp = lastPane, k1 = clamp((stateT - 0.15) / 0.35, 0, 1), k2 = clamp((stateT - 0.4) / 0.35, 0, 1);
     ctx.globalAlpha = k1;
     ctx.shadowColor = `hsla(${hue},100%,70%,0.8)`; ctx.shadowBlur = 22 * u;
-    text(fmt(total), cx, top + 30 * u, 56 * u, '#ffffff', 800, 'center', 0.6 + 0.4 * easeBack(k1)); ctx.shadowBlur = 0;
+    text(fmt(total * easeOut(clamp((stateT - 0.15) / 0.9, 0, 1))), cx, top + 30 * u, 56 * u, '#ffffff', 800, 'center', 0.6 + 0.4 * easeBack(k1)); ctx.shadowBlur = 0;
     text(record ? 'YENİ REKOR' : 'EN İYİ ' + fmt(best), cx, top + 78 * u, 15 * u, record ? '#60e696' : '#c3d3e2', 700,
          'center', record ? 1 + 0.06 * Math.sin(tNow * 6) : 1);
     ctx.globalAlpha = k2;
