@@ -34,7 +34,7 @@
           align-items: center; justify-content: center; gap: 14px; padding: 16px; box-sizing: border-box; }
   #card.on { display: flex; }
   .sheet, #card { padding-top: calc(20px + var(--sat)) !important; padding-bottom: calc(20px + var(--sab)) !important; }
-  .sheet { position: fixed; inset: 0; background: rgba(5,8,14,.9); display: none; flex-direction: column; align-items: center;
+  .sheet { position: fixed; inset: 0; z-index: 5; overflow-y: auto; background: rgba(5,8,14,.97); display: none; flex-direction: column; align-items: center;
            justify-content: center; gap: 14px; padding: 20px; box-sizing: border-box; text-align: center; }
   .sheet.on { display: flex; animation: up .3s ease-out both; }
   .sheet h1 { margin: 0; font-size: 44px; letter-spacing: .08em; text-shadow: 0 0 24px rgba(120,220,255,.8); }
@@ -387,8 +387,11 @@ function resize() {
   DPR = Math.min(window.devicePixelRatio || 1, 2);
   W = window.innerWidth; H = window.innerHeight;
   cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
-  cx = W / 2; cy = H * 0.5; R = Math.min(W * 0.43, H * 0.3);
   try { safeTop = parseFloat(getComputedStyle(document.getElementById('sat')).paddingTop) || 0; } catch (e) { safeTop = 0; }
+  // yerleşim: üstte puan ve etiketler, altta yazılar için yer ayrılır; cam kalan alana sığar, hiçbir yazı üst üste binmez
+  const u = Math.min(W, H * 0.62) / 390, top = Math.max(18, H * 0.035) + safeTop;
+  const zoneTop = top + 122 * u + 58 * u, zoneBot = H - 142 * u;
+  R = Math.max(40, Math.min(W * 0.43, (zoneBot - zoneTop) / 2)); cx = W / 2; cy = zoneTop + Math.max(R, (zoneBot - zoneTop) / 2);
   dust = [];
   for (let i = 0; i < 46; i++) dust.push({ x: rnd(0, W), y: rnd(0, H), z: rnd(0.3, 1), dx: rnd(-6, 6), dy: rnd(-9, -2), vx: 0, vy: 0, tw: rnd(0, TAU) });
 }
@@ -795,17 +798,17 @@ function draw() {
       ctx.globalAlpha = 1;
     }
     if (state === 'choice') {
-      const k = easeOut(clamp(stateT / 0.35, 0, 1)), bw = W * 0.42, bh = 150 * u, by = cy - bh / 2;
+      const k = easeOut(clamp(stateT / 0.35, 0, 1)), bw = Math.min(W * 0.42, 190 * u), bh = Math.min(150 * u, R * 1.5), by = cy - bh / 2, gap = bw / 2 + Math.min(10 * u, W * 0.02);
       const card = (x, title, sub1, sub2, col, dir) => {
         ctx.save(); ctx.translate(x + dir * (1 - k) * 40, by + Math.sin(tNow * 2.2 + dir) * 4 * u); ctx.globalAlpha = k;
         ctx.fillStyle = 'rgba(6,9,16,0.72)'; ctx.strokeStyle = `rgba(${col},0.95)`; ctx.lineWidth = 2.5;
         ctx.beginPath(); ctx.roundRect ? ctx.roundRect(-bw / 2, 0, bw, bh, 18 * u) : ctx.rect(-bw / 2, 0, bw, bh); ctx.fill(); ctx.stroke();
-        text(title, 0, 38 * u, 20 * u, `rgb(${col})`, 800); text(sub1, 0, 78 * u, 30 * u, '#ffffff', 800);
-        text(sub2, 0, 118 * u, 12.5 * u, '#c3d3e2', 600); ctx.restore();
+        text(title, 0, bh * 0.25, 20 * u, `rgb(${col})`, 800); text(sub1, 0, bh * 0.52, 30 * u, '#ffffff', 800);
+        text(sub2, 0, bh * 0.79, 12.5 * u, '#c3d3e2', 600); ctx.restore();
       };
       ctx.globalAlpha = k; text('SIRADAKİ CAMI SEÇ', cx, by - 34 * u, 17 * u, '#ffffff', 800); ctx.globalAlpha = 1;
-      card(W * 0.26, 'GÜVENLİ', '×1', 'normal cam', '96,230,150', -1);
-      card(W * 0.74, 'RİSKLİ', '×3', 'hızlı, payı dar', '255,107,107', 1);
+      card(cx - gap, 'GÜVENLİ', '×1', 'normal cam', '96,230,150', -1);
+      card(cx + gap, 'RİSKLİ', '×3', 'hızlı, payı dar', '255,107,107', 1);
     }
     if (state === 'ready' && p.n === 1) {
       ctx.globalAlpha = 0.6 + 0.4 * Math.sin(tNow * 3); text('BASILI TUT', cx, cy + R + 46 * u, 22 * u, '#eef5fb', 800); ctx.globalAlpha = 1;
@@ -813,7 +816,7 @@ function draw() {
         text('Çatlak halkayı geçince bırak.', cx, cy + R + 80 * u, 15 * u, '#c3d3e2', 500);
         text('Cam kırılırsa tur biter.', cx, cy + R + 102 * u, 15 * u, '#c3d3e2', 500);
       }
-      text([player, best > 0 ? 'EN İYİ ' + fmt(best) : ''].filter(Boolean).join('  ·  '), cx, H - 34 * u, 14 * u, '#c3d3e2', 700);
+      text([player, best > 0 ? 'EN İYİ ' + fmt(best) : ''].filter(Boolean).join('  ·  '), cx, cy + R + (firstRun ? 130 : 80) * u, 13 * u, '#c3d3e2', 700);
     }
   } else {
     const lp = lastPane, k1 = clamp((stateT - 0.15) / 0.35, 0, 1), k2 = clamp((stateT - 0.4) / 0.35, 0, 1);
